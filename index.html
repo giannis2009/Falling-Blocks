@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<title>Falling Blocks</title>
+<meta name="claude:search" content="Ένα απλό παιχνίδι χωρίς κείμενο στον browser. Μετακινείς μια λαμπερή μπάλα αριστερά και δεξιά και αποφεύγεις χρωματιστά μπλοκ που πέφτουν. Μια λεπτή γραμμή στο πάνω μέρος δείχνει πόσο αντέχεις σε σχέση με το ρεκόρ. Παίζεται με ποντίκι, αφή ή βελάκια.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:rgb(240,238,246);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:rgb(12,10,22);color-scheme:dark}}
+:root[data-theme="dark"]{--bg:rgb(12,10,22);color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;align-items:center;justify-content:center;background:var(--bg)}
+canvas{width:min(94vw,380px);aspect-ratio:3/4;max-height:92vh;border-radius:22px;touch-action:none;cursor:pointer;box-shadow:0 18px 50px rgba(30,20,80,.35)}
+</style>
+</head>
+<body>
+<canvas class="cv" width="360" height="480" aria-label="Παιχνίδι"></canvas>
+<script>
+var cv = document.querySelector('.cv'), ctx = cv.getContext('2d');
+var dpr = Math.min(window.devicePixelRatio || 1, 2);
+cv.width = 360 * dpr; cv.height = 480 * dpr;
+ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+var W = 360, H = 480, PY = H - 56, R = 12;
+
+var best = 0;
+try { best = Number(localStorage.getItem('apofygi-best')) || 0; } catch (e) {}
+
+var state = 'menu', x = W / 2, blocks = [], parts = [], trail = [], t = 0, spawn = 0, keys = {}, deadAt = 0, shake = 0, pulse = 0;
+
+function rnd(a, b) { return a + Math.random() * (b - a); }
+
+function start() {
+  state = 'play'; x = W / 2; blocks = []; parts = []; trail = []; t = 0; spawn = 0.4; shake = 0;
+}
+
+function die() {
+  state = 'over'; deadAt = performance.now(); shake = 0.4;
+  for (var i = 0; i < 40; i++) {
+    var a = rnd(0, 6.283), v = rnd(40, 260);
+    parts.push({ x: x, y: PY, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rnd(0.4, 1) });
+  }
+  if (Math.floor(t) > best) {
+    best = Math.floor(t);
+    try { localStorage.setItem('apofygi-best', String(best)); } catch (e) {}
+  }
+}
+
+function pointerX(e) {
+  var r = cv.getBoundingClientRect();
+  x = (e.clientX - r.left) * W / r.width;
+}
+cv.addEventListener('pointermove', function (e) { if (state === 'play') pointerX(e); });
+cv.addEventListener('pointerdown', function (e) {
+  if (state === 'menu' || (state === 'over' && performance.now() - deadAt > 500)) start();
+  else if (state === 'play') pointerX(e);
+});
+window.addEventListener('keydown', function (e) {
+  keys[e.key] = true;
+  if (e.key.indexOf('Arrow') === 0 || e.key === ' ') e.preventDefault();
+  if ((e.key === ' ' || e.key === 'Enter') && (state === 'menu' || (state === 'over' && performance.now() - deadAt > 500))) start();
+});
+window.addEventListener('keyup', function (e) { keys[e.key] = false; });
+
+function update(dt) {
+  t += dt;
+  if (keys['ArrowLeft']) x -= 320 * dt;
+  if (keys['ArrowRight']) x += 320 * dt;
+  x = Math.max(R, Math.min(W - R, x));
+  trail.push({ x: x, y: PY, life: 0.35 });
+  spawn -= dt;
+  if (spawn <= 0) {
+    spawn = Math.max(0.18, 0.62 - t * 0.008);
+    var w = rnd(26, 70);
+    blocks.push({ x: rnd(0, W - w), y: -30, w: w, h: rnd(18, 30), v: 150 + t * 4, hue: rnd(170, 330) });
+  }
+  blocks.forEach(function (b) { b.y += b.v * dt; });
+  blocks = blocks.filter(function (b) { return b.y < H + 40; });
+  for (var i = 0; i < blocks.length; i++) {
+    var b = blocks[i];
+    var cx = Math.max(b.x, Math.min(x, b.x + b.w)), cy = Math.max(b.y, Math.min(PY, b.y + b.h));
+    var dx = x - cx, dy = PY - cy;
+    if (dx * dx + dy * dy < (R - 2) * (R - 2)) { die(); break; }
+  }
+}
+
+function roundRect(a, b, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(a + r, b); ctx.arcTo(a + w, b, a + w, b + h, r); ctx.arcTo(a + w, b + h, a, b + h, r);
+  ctx.arcTo(a, b + h, a, b, r); ctx.arcTo(a, b, a + w, b, r); ctx.closePath();
+}
+
+function drawIcon(kind) {
+  pulse += 0.05;
+  var s = 1 + Math.sin(pulse) * 0.05, cx = W / 2, cy = H / 2;
+  ctx.save();
+  ctx.translate(cx, cy); ctx.scale(s, s);
+  ctx.beginPath(); ctx.arc(0, 0, 44, 0, 6.283);
+  ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fill();
+  ctx.fillStyle = 'rgb(255,255,255)'; ctx.strokeStyle = 'rgb(255,255,255)';
+  if (kind === 'play') {
+    ctx.beginPath(); ctx.moveTo(-9, -16); ctx.lineTo(17, 0); ctx.lineTo(-9, 16); ctx.closePath(); ctx.fill();
+  } else {
+    var a1 = 0.25 * Math.PI, a2 = 1.75 * Math.PI, rr = 20;
+    ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, 0, rr, a1, a2); ctx.stroke();
+    var px = Math.cos(a2) * rr, py = Math.sin(a2) * rr, tx = -Math.sin(a2), ty = Math.cos(a2), nx = Math.cos(a2), ny = Math.sin(a2);
+    ctx.beginPath();
+    ctx.moveTo(px + tx * 11, py + ty * 11);
+    ctx.lineTo(px - tx * 3 + nx * 10, py - ty * 3 + ny * 10);
+    ctx.lineTo(px - tx * 3 - nx * 10, py - ty * 3 - ny * 10);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function draw(dt) {
+  var g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, 'rgb(34,22,84)'); g.addColorStop(1, 'rgb(10,12,36)');
+  ctx.save();
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if (shake > 0) { ctx.translate(rnd(-1, 1) * shake * 14, rnd(-1, 1) * shake * 14); shake -= dt; }
+
+  blocks.forEach(function (b) {
+    ctx.shadowColor = 'hsla(' + b.hue + ',90%,60%,.6)'; ctx.shadowBlur = 14;
+    var bg = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
+    bg.addColorStop(0, 'hsl(' + b.hue + ',85%,68%)'); bg.addColorStop(1, 'hsl(' + (b.hue + 30) + ',85%,55%)');
+    ctx.fillStyle = bg; roundRect(b.x, b.y, b.w, b.h, 8); ctx.fill();
+  });
+  ctx.shadowBlur = 0;
+
+  for (var i = trail.length - 1; i >= 0; i--) {
+    trail[i].life -= dt; trail[i].y += 90 * dt;
+    if (trail[i].life <= 0) { trail.splice(i, 1); continue; }
+    ctx.globalAlpha = trail[i].life * 0.5;
+    ctx.fillStyle = 'rgb(255,214,140)';
+    ctx.beginPath(); ctx.arc(trail[i].x, trail[i].y, R * trail[i].life * 2, 0, 6.283); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  if (state !== 'over') {
+    ctx.shadowColor = 'rgba(255,200,120,.9)'; ctx.shadowBlur = 22;
+    ctx.fillStyle = 'rgb(255,244,224)';
+    ctx.beginPath(); ctx.arc(x, PY, R, 0, 6.283); ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  for (var j = parts.length - 1; j >= 0; j--) {
+    var p = parts[j];
+    p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+    if (p.life <= 0) { parts.splice(j, 1); continue; }
+    ctx.globalAlpha = Math.min(1, p.life);
+    ctx.fillStyle = 'rgb(255,214,140)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 6.283); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  if (state === 'play') {
+    var ref = Math.max(best, 10), f = Math.min(1, t / ref);
+    ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(0, 0, W, 5);
+    ctx.fillStyle = t > best && best > 0 ? 'rgb(255,214,100)' : 'rgb(190,176,255)';
+    ctx.fillRect(0, 0, W * f, 5);
+  }
+  if (state === 'menu') drawIcon('play');
+  if (state === 'over') drawIcon('again');
+}
+
+var last = 0;
+function loop(now) {
+  var dt = Math.min(0.033, (now - last) / 1000 || 0);
+  last = now;
+  if (state === 'play') update(dt);
+  draw(dt);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
